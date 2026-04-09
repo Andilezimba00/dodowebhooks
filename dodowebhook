@@ -1,0 +1,44 @@
+const functions = require('firebase-functions');
+const admin = require('firebase-admin');
+
+if (admin.apps.length === 0) {
+    admin.initializeApp();
+}
+
+exports.dodoWebhook = functions.https.onRequest(async (req, res) => {
+  // 1. Get data from Dodo
+  const eventData = req.body.data;
+  const eventType = req.body.type;
+  const userEmail = eventData?.customer?.email;
+  const status = eventData?.status;
+
+  if (!userEmail) {
+    return res.status(200).send('No email in payload');
+  }
+
+  try {
+    // 2. Find user in Firestore 'users' collection
+    const userQuery = await admin.firestore().collection('users')
+      .where('email', '==', userEmail)
+      .limit(1)
+      .get();
+
+    if (userQuery.empty) {
+      return res.status(404).send('User not found');
+    }
+
+    const userDocId = userQuery.docs[0].id;
+    
+    // 3. Logic: If active or created, they are premium
+    let isPremium = (status === 'active' || eventType === 'subscription.created');
+
+    await admin.firestore().collection('users').doc(userDocId).update({
+      is_premium: isPremium
+    });
+
+    return res.status(200).send('Success');
+  } catch (error) {
+    console.error('Update Error:', error);
+    return res.status(500).send('Internal Error');
+  }
+});
